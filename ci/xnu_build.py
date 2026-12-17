@@ -236,12 +236,13 @@ def gen_misc():
         ' compressed_peak __attribute__((aligned(8))), compressed_lifetime __attribute__((aligned(8))); };\n'
         'struct mpqueue_head; typedef struct mpqueue_head mpqueue_head_t;\n'
         '#endif\n'
+        '#include <kern/simple_lock.h>\n'
         'typedef unsigned int ast_t;\n'
         '#define AST_KEVENT_RETURN_TO_KERNEL 0x0001\n#define AST_KEVENT_REDRIVE_THREADREQ 0x0002\n')
     os.makedirs(GEN + '/os', exist_ok=True)
     open(GEN + '/os/firehose_buffer_private.h', 'w').write(
         '/* stub: Apple does not publish this header */\n#include <firehose/firehose_types_private.h>\n'
-        'typedef struct firehose_buffer_s *firehose_buffer_t;\n')
+        '')
     open(GEN + '/cxx_prelude.h', 'w').write('typedef char *io_buf_ptr_t;\n')
     # libkern/version.h and version.c
     env = dict(os.environ, SRCROOT=SRC, OBJROOT=B)
