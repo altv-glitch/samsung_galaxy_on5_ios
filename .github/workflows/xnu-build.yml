@@ -1,0 +1,42 @@
+name: xnu-build
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  loader:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi console-setup-linux python3
+      - run: bash loader/build.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loader
+          path: out/loader.bin
+          if-no-files-found: ignore
+  xnu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      WORK: ${{ github.workspace }}/work
+    steps:
+      - uses: actions/checkout@v4
+      - name: apt deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm llvm-dev bison flex tcsh cmake ninja-build libssl-dev uuid-dev \
+            libxml2-dev libblocksruntime-dev autoconf automake libtool git python3 perl make gcc g++
+      - name: bootstrap tools (ld64, migcom, config, libdispatch)
+        run: bash ci/bootstrap_tools.sh
+      - name: options + gen + compile
+        run: python3 ci/xnu_build.py all
+      - name: pack logs
+        if: always()
+        run: tar czf xnu-logs.tgz -C work/xnubuild logs results.txt census.md mig_fail.txt summary.json 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xnu-logs
+          path: xnu-logs.tgz
+          if-no-files-found: ignore

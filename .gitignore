@@ -1,0 +1,9 @@
+work/
+out_*/
+*.img
+*.o
+*.elf
+*.bin
+font.h
+hosttest*
+__pycache__/
