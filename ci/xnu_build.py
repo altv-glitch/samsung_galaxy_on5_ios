@@ -309,7 +309,19 @@ def build_lists():
     lists['pexpert.c'] = [x for x in makefile_list('pexpert', 'CFILES', ('.c',)) if not x.startswith('pexpert/arm/pe_') or x.endswith('pe_bootargs.c')]
     lists['arm.s'] = [l.split()[0] for l in read(SRC + '/osfmk/conf/files.arm').split('\n')
                       if re.match(r'^osfmk/arm/[A-Za-z0-9_]+\.s\b', l) and 'mcount' not in l]
-    gen_c = sorted(os.path.join(GEN + '/mig_src', f) for f in os.listdir(GEN + '/mig_src') if f.endswith('.c'))
+    gen_c = []
+    for l in read(SRC + '/osfmk/conf/files').split('\n'):
+        m = re.match(r'^\./[A-Za-z_]+/([A-Za-z0-9_]+\.c)\s', l)       # MIG outputs XNU really links (osfmk/conf/files)
+        if not m:
+            continue
+        n = m.group(1)
+        for cand in (n, re.sub(r'Server\.c$', '_server.c', n)):
+            if os.path.exists(GEN + '/mig_src/' + cand):
+                gen_c.append(GEN + '/mig_src/' + cand)
+                break
+        else:
+            print('note: MIG source listed in files but not generated:', n)
+    gen_c = sorted(set(gen_c))
     gen_c += sorted(os.path.join(GEN + '/bsdgen', f) for f in os.listdir(GEN + '/bsdgen') if f.endswith('.c'))
     gen_c.append(GEN + '/vergen/version.c')
     lists['generated.c'] = gen_c
