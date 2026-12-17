@@ -103,6 +103,8 @@ def flags_for(path):
     f = base_flags(cxx=cxx, internal=not exported)
     if path.startswith('osfmk/') or 'platform/exynos3475' in path:
         f.append('-DMACH_KERNEL_PRIVATE')
+    if path in ('bsd/conf/param.c', 'bsd/dev/unix_startup.c'):
+        f.append('-DNMBCLUSTERS=((1024*256)/2048)')
     if path in ('bsd/kern/kern_event.c', 'bsd/kern/uipc_mbuf.c'):
         f.append('-DMACH_KERNEL_PRIVATE')
     if path.startswith(('bsd/', 'security/')) or '/bsdgen/' in path:
