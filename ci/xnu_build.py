@@ -426,8 +426,12 @@ def stage_link():
         print(out2[:1200])
         if r.returncode == 0 and os.path.exists(B + '/mach_kernel'):
             print('mach_kernel size', os.path.getsize(B + '/mach_kernel'))
+            nm = subprocess.run(['llvm-nm', B + '/mach_kernel'], capture_output=True, text=True).stdout
+            for l in nm.split('\n'):
+                if re.search(r' (__start|_arm_init|_o5_irq_dispatch|_o5_irq_init|_PE_init_platform|_kernel_bootstrap|_arm_vm_init|_rtclock_intr|_fleh_irq)$', l):
+                    print('SYM', l)
             seg = subprocess.run(['llvm-objdump', '--macho', '--private-headers', B + '/mach_kernel'], capture_output=True, text=True)
-            print(seg.stdout[:2500] or seg.stderr[:500])
+            print('\n'.join(l for l in seg.stdout.split('\n') if re.search(r'UNIXTHREAD|^\s+r15|  pc |segname|vmaddr|vmsize', l))[:3000] or seg.stderr[:500])
     print('=== UNDEFINED ===')
     for u in und:
         print('UNDEF', u)
