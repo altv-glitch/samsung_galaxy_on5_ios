@@ -22,6 +22,7 @@ GEN = B + '/gen'
 GINT = B + '/gen_int'
 MIGCOM = WORK + '/tools/migcom'
 LOGS = B + '/logs'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMPS = ['osfmk', 'bsd', 'libkern', 'iokit', 'pexpert', 'security', 'libsa']
 
 
@@ -100,7 +101,7 @@ def flags_for(path):
     cxx = path.endswith('.cpp')
     exported = path.startswith(('iokit/', 'libkern/'))     # these use the EXPORTED header flavour
     f = base_flags(cxx=cxx, internal=not exported)
-    if path.startswith('osfmk/'):
+    if path.startswith('osfmk/') or 'platform/exynos3475' in path:
         f.append('-DMACH_KERNEL_PRIVATE')
     if path in ('bsd/kern/kern_event.c', 'bsd/kern/uipc_mbuf.c'):
         f.append('-DMACH_KERNEL_PRIVATE')
@@ -291,13 +292,14 @@ def build_lists():
         lists[c + '.c'] = makefile_list(c, 'CFILES', ('.c',))
     lists['libkern.cpp'] = makefile_list('libkern', 'CXXFILES', ('.cpp',))
     lists['iokit.cpp'] = makefile_list('iokit', 'CXXFILES', ('.cpp',))
-    lists['pexpert.c'] = makefile_list('pexpert', 'CFILES', ('.c',))
+    lists['pexpert.c'] = [x for x in makefile_list('pexpert', 'CFILES', ('.c',)) if not x.startswith('pexpert/arm/pe_') or x.endswith('pe_bootargs.c')]
     lists['arm.s'] = [l.split()[0] for l in read(SRC + '/osfmk/conf/files.arm').split('\n')
                       if re.match(r'^osfmk/arm/[A-Za-z0-9_]+\.s\b', l) and 'mcount' not in l]
     gen_c = sorted(os.path.join(GEN + '/mig_src', f) for f in os.listdir(GEN + '/mig_src') if f.endswith('.c'))
     gen_c += sorted(os.path.join(GEN + '/bsdgen', f) for f in os.listdir(GEN + '/bsdgen') if f.endswith('.c'))
     gen_c.append(GEN + '/vergen/version.c')
     lists['generated.c'] = gen_c
+    lists['platform.c'] = sorted(os.path.relpath(os.path.join(ROOT, 'platform/exynos3475', f), SRC) for f in os.listdir(ROOT + '/platform/exynos3475') if f.endswith('.c'))
     return lists
 
 
