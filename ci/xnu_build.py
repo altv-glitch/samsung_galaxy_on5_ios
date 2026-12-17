@@ -323,6 +323,10 @@ def stage_compile():
         for name, p, ok, first in allres:
             o.write('%s %s %s %s\n' % ('OK  ' if ok else 'FAIL', name, p, first))
     json.dump(summary, open(B + '/summary.json', 'w'), indent=1)
+    print('=== FAILED FILES ===')
+    for name, p, ok, first in allres:
+        if not ok:
+            print('FAILX %s | %s' % (p, first))
     kinds = {}
     for name, p, ok, first in allres:
         if not ok:
