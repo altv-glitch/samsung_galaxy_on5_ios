@@ -396,6 +396,26 @@ def stage_link():
     dup = sorted(set(re.findall(r'duplicate symbol (\S+)', out)))
     open(B + '/undefined.txt', 'w').write('\n'.join(und) + '\n')
     print('link rc=%d undefined=%d duplicate=%d' % (r.returncode, len(und), len(dup)))
+    stubbed = 0
+    if und and not os.environ.get('NO_AUTOSTUB'):
+        # bring-up only: every still-undefined symbol becomes `bx lr` so we get a complete image to inspect
+        with open(B + '/autostubs.s', 'w') as o:
+            o.write('.text\n.arm\n.align 2\n')
+            for u in und:
+                o.write('.globl %s\n%s:\n  bx lr\n' % (u, u))
+        sh(['clang', '-target', 'armv7-apple-ios10.0', '-c', B + '/autostubs.s', '-o', B + '/autostubs.o'])
+        r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-o', B + '/mach_kernel']
+                           + objs + [B + '/autostubs.o'], capture_output=True, text=True)
+        out2 = r.stdout + r.stderr
+        open(B + '/link2.log', 'w').write(out2)
+        und2 = sorted(set(re.findall(r'"(_[^"]+)", referenced from', out2)))
+        stubbed = len(und)
+        print('relink with %d auto stubs: rc=%d, still undefined=%d' % (stubbed, r.returncode, len(und2)))
+        print(out2[:1200])
+        if r.returncode == 0 and os.path.exists(B + '/mach_kernel'):
+            print('mach_kernel size', os.path.getsize(B + '/mach_kernel'))
+            seg = subprocess.run(['llvm-objdump', '--macho', '--private-headers', B + '/mach_kernel'], capture_output=True, text=True)
+            print(seg.stdout[:2500] or seg.stderr[:500])
     print('=== UNDEFINED ===')
     for u in und:
         print('UNDEF', u)
