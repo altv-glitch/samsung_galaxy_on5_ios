@@ -69,7 +69,7 @@ M=$WORK/xnubuild/migbuild; mkdir -p "$M"; cd "$M"
 bison -y -d -o parser.c "$MT/parser.y"
 flex -o lexxer.c "$MT/lexxer.l"
 ln -sf parser.h y.tab.h
-H="-w -O1 -std=gnu89 -D_GNU_SOURCE -D_DEFAULT_SOURCE -DMIG_VERSION=\"mig-latest\" -D__arm__ -DARM -D__LITTLE_ENDIAN__ -I$D/include -include $D/include/compat.h -include sys/types.h -I$MT -I."
+H="-w -O1 -std=gnu89 -D_GNU_SOURCE -D_DEFAULT_SOURCE -DMIG_VERSION=\"mig-latest\" -D__arm__ -D_OS_OSBYTEORDERI386_H -DARM -D__LITTLE_ENDIAN__ -I$D/include -include $D/include/compat.h -include sys/types.h -I$MT -I."
 for f in error global header routine server statement string type user utils mig; do
   clang $H -c "$MT/$f.c" -o $f.o
 done
