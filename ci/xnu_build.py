@@ -107,6 +107,10 @@ def flags_for(path):
               '-D_KERNEL_BUILD', '-DKERNEL_BUILD', '-DBSD_BUILD']
     if '/mig_src/' in path:
         f += ['-DMACH_KERNEL_PRIVATE'] + ['-I' + d for d in (GINT + '/mach', GINT + '/device', GEN + '/mach', GEN + '/device')]
+        f += ['-I%s/%s' % (GEN, d) for d in ('UserNotification', 'atm', 'gssd', 'kextd', 'lockd')]
+        f += ['-include', GEN + '/mig_prelude.h']
+    if path.endswith('.cpp') and exported:
+        f += ['-include', GEN + '/cxx_prelude.h']
     return f
 
 
@@ -211,6 +215,15 @@ def gen_misc():
     s = read(SRC + '/osfmk/vm/vm_object.h')
     s = re.sub(r'const unsigned int(\s+)wired_page_count', r'unsigned int\1wired_page_count', s)
     open(GINT + '/vm/vm_object.h', 'w').write(s)
+    # config-generated pseudo-device headers
+    open(GEN + '/loop.h', 'w').write('#define NLOOP 1\n')
+    open(GEN + '/pty.h', 'w').write('#define NPTY 16\n')
+    open(GEN + '/compat_43.h', 'w').write('')
+    open(GEN + '/mig_prelude.h', 'w').write(
+        '#include <mach/message.h>\n'
+        'extern void mach_msg_destroy_from_kernel(mach_msg_header_t *);\n'
+        'extern mach_msg_return_t mach_msg(mach_msg_header_t *, mach_msg_option_t, mach_msg_size_t, mach_msg_size_t, mach_port_name_t, mach_msg_timeout_t, mach_port_name_t);\n')
+    open(GEN + '/cxx_prelude.h', 'w').write('typedef char *io_buf_ptr_t;\n')
     # libkern/version.h and version.c
     env = dict(os.environ, SRCROOT=SRC, OBJROOT=B)
     os.makedirs(GEN + '/libkern', exist_ok=True)
