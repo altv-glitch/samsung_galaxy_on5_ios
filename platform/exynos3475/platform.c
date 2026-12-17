@@ -41,6 +41,10 @@ static int o5_poll_input(unsigned int options, char *c) { (void)options; (void)c
 
 void PE_init_platform(boolean_t vm_initialized, void *args)
 {
+	if (vm_initialized) {
+		extern void o5_irq_init(void);
+		o5_irq_init();
+	}
 	if (!vm_initialized) {
 		PE_state.bootArgs = args;
 		PE_state.initialized = TRUE;

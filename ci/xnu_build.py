@@ -400,7 +400,7 @@ def stage_link():
     objs = sorted(os.path.join(B, 'obj', f) for f in os.listdir(B + '/obj') if f.endswith('.o'))
     objs = [o for o in objs if os.path.getsize(o) > 0]
     print('linking %d objects' % len(objs))
-    r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-o', B + '/mach_kernel'] + objs,
+    r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-pagezero_size', '0', '-image_base', '0x80001000', '-o', B + '/mach_kernel'] + objs,
                        capture_output=True, text=True)
     out = r.stdout + r.stderr
     open(B + '/link.log', 'w').write(out)
@@ -416,7 +416,7 @@ def stage_link():
             for u in und:
                 o.write('.globl %s\n%s:\n  bx lr\n' % (u, u))
         sh(['clang', '-target', 'armv7-apple-ios10.0', '-c', B + '/autostubs.s', '-o', B + '/autostubs.o'])
-        r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-o', B + '/mach_kernel']
+        r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-pagezero_size', '0', '-image_base', '0x80001000', '-o', B + '/mach_kernel']
                            + objs + [B + '/autostubs.o'], capture_output=True, text=True)
         out2 = r.stdout + r.stderr
         open(B + '/link2.log', 'w').write(out2)
@@ -438,12 +438,16 @@ def stage_link():
         open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write('\n## Link: rc=%d, %d undefined symbols, %d duplicates\n' % (r.returncode, len(und), len(dup)))
 
 
-STAGES = {'options': stage_options, 'gen': stage_gen, 'compile': stage_compile, 'link': stage_link}
+def stage_patch():
+    sh([sys.executable, ROOT + '/ci/patch_xnu.py'], env=dict(os.environ, WORK=WORK))
+
+
+STAGES = {'patch': stage_patch, 'options': stage_options, 'gen': stage_gen, 'compile': stage_compile, 'link': stage_link}
 
 if __name__ == '__main__':
     todo = sys.argv[1:] or ['all']
     if todo == ['all']:
-        todo = ['options', 'gen', 'compile', 'link']
+        todo = ['patch', 'options', 'gen', 'compile', 'link']
     for s in todo:
         print('=== stage %s ===' % s, flush=True)
         STAGES[s]()
