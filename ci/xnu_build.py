@@ -102,7 +102,9 @@ def flags_for(path):
     f = base_flags(cxx=cxx, internal=not exported)
     if path.startswith('osfmk/'):
         f.append('-DMACH_KERNEL_PRIVATE')
-    if path.startswith('bsd/') or '/bsdgen/' in path:
+    if path in ('bsd/kern/kern_event.c', 'bsd/kern/uipc_mbuf.c'):
+        f.append('-DMACH_KERNEL_PRIVATE')
+    if path.startswith(('bsd/', 'security/')) or '/bsdgen/' in path:
         f += ['-include', GEN + '/bsd_prelude.h']
         f += ['-include', 'meta_features.h', '-DDRIVER_PRIVATE', '-DBSD_KERNEL_PRIVATE', '-DLP64_DEBUG=0',
               '-D_KERNEL_BUILD', '-DKERNEL_BUILD', '-DBSD_BUILD']
@@ -223,7 +225,7 @@ def gen_misc():
     open(GEN + '/mig_prelude.h', 'w').write(
         '#include <mach/message.h>\n'
         'extern void mach_msg_destroy_from_kernel(mach_msg_header_t *);\n'
-        'extern mach_msg_return_t mach_msg();\n'
+        'extern mach_msg_return_t mach_msg();\nextern void mig_deallocate(unsigned long, unsigned long);\n'
         'extern void *memchr(const void *, int, __SIZE_TYPE__);\n')
     open(GEN + '/bsd_prelude.h', 'w').write('#define STATIC static\nvoid kmstartup(void);\n')
     open(GEN + '/cxx_prelude.h', 'w').write('typedef char *io_buf_ptr_t;\n')
