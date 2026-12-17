@@ -105,8 +105,6 @@ def flags_for(path):
         f.append('-DMACH_KERNEL_PRIVATE')
     if path in ('bsd/conf/param.c', 'bsd/dev/unix_startup.c'):
         f.append('-DNMBCLUSTERS=((1024*256)/2048)')
-    if path in ('bsd/kern/kern_event.c', 'bsd/kern/uipc_mbuf.c'):
-        f.append('-DMACH_KERNEL_PRIVATE')
     if path.startswith(('bsd/', 'security/')) or '/bsdgen/' in path:
         f += ['-include', GEN + '/bsd_prelude.h']
         f += ['-include', 'meta_features.h', '-DDRIVER_PRIVATE', '-DBSD_KERNEL_PRIVATE', '-DLP64_DEBUG=0',
@@ -230,7 +228,20 @@ def gen_misc():
         'extern void mach_msg_destroy_from_kernel(mach_msg_header_t *);\n'
         'extern mach_msg_return_t mach_msg();\nextern void mig_deallocate(unsigned long, unsigned long);\n'
         'extern void *memchr(const void *, int, __SIZE_TYPE__);\n')
-    open(GEN + '/bsd_prelude.h', 'w').write('#define STATIC static\nvoid kmstartup(void);\n')
+    open(GEN + '/bsd_prelude.h', 'w').write(
+        '#define STATIC static\nvoid kmstartup(void);\n'
+        '#ifndef MACH_KERNEL_PRIVATE\n'
+        'struct pmap_statistics { int resident_count, resident_max, wired_count, device, device_peak, internal, internal_peak,'
+        ' external, external_peak, reusable, reusable_peak; unsigned long long compressed __attribute__((aligned(8))),'
+        ' compressed_peak __attribute__((aligned(8))), compressed_lifetime __attribute__((aligned(8))); };\n'
+        'struct mpqueue_head; typedef struct mpqueue_head mpqueue_head_t;\n'
+        '#endif\n'
+        'typedef unsigned int ast_t;\n'
+        '#define AST_KEVENT_RETURN_TO_KERNEL 0x0001\n#define AST_KEVENT_REDRIVE_THREADREQ 0x0002\n')
+    os.makedirs(GEN + '/os', exist_ok=True)
+    open(GEN + '/os/firehose_buffer_private.h', 'w').write(
+        '/* stub: Apple does not publish this header */\n#include <firehose/firehose_types_private.h>\n'
+        'typedef struct firehose_buffer_s *firehose_buffer_t;\n')
     open(GEN + '/cxx_prelude.h', 'w').write('typedef char *io_buf_ptr_t;\n')
     # libkern/version.h and version.c
     env = dict(os.environ, SRCROOT=SRC, OBJROOT=B)
