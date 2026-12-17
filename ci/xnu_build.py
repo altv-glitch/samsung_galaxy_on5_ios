@@ -322,8 +322,9 @@ def compile_one(path):
     open(log, 'w').write(out)
     first = ''
     if not ok:
-        errs = re.findall(r'(?:fatal error|error): .*', out)
-        first = ' || '.join(e[:110] for e in errs[:3]) if errs else out[:160]
+        errs = re.findall(r'\S+:\d+:\d+: (?:fatal )?error: .*', out)
+        errs = [re.sub(r'^.*?/(xnu|gen|gen_int)/', '', e) for e in errs]
+        first = ' || '.join(e[:150] for e in errs[:3]) if errs else out[:160]
     return path, ok, first
 
 
