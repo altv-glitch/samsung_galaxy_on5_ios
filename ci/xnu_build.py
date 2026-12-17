@@ -361,12 +361,35 @@ def stage_compile():
         open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(text)
 
 
-STAGES = {'options': stage_options, 'gen': stage_gen, 'compile': stage_compile}
+def stage_link():
+    ld = WORK + '/tools/bin/armv7-apple-darwin-ld'
+    objs = sorted(os.path.join(B, 'obj', f) for f in os.listdir(B + '/obj') if f.endswith('.o'))
+    objs = [o for o in objs if os.path.getsize(o) > 0]
+    print('linking %d objects' % len(objs))
+    r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-o', B + '/mach_kernel'] + objs,
+                       capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    open(B + '/link.log', 'w').write(out)
+    und = sorted(set(re.findall(r'"(_[^"]+)", referenced from', out)))
+    dup = sorted(set(re.findall(r'duplicate symbol (\S+)', out)))
+    open(B + '/undefined.txt', 'w').write('\n'.join(und) + '\n')
+    print('link rc=%d undefined=%d duplicate=%d' % (r.returncode, len(und), len(dup)))
+    print('=== UNDEFINED ===')
+    for u in und:
+        print('UNDEF', u)
+    for d in dup[:50]:
+        print('DUP', d)
+    print(out[:1500] if not und else '')
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write('\n## Link: rc=%d, %d undefined symbols, %d duplicates\n' % (r.returncode, len(und), len(dup)))
+
+
+STAGES = {'options': stage_options, 'gen': stage_gen, 'compile': stage_compile, 'link': stage_link}
 
 if __name__ == '__main__':
     todo = sys.argv[1:] or ['all']
     if todo == ['all']:
-        todo = ['options', 'gen', 'compile']
+        todo = ['options', 'gen', 'compile', 'link']
     for s in todo:
         print('=== stage %s ===' % s, flush=True)
         STAGES[s]()
