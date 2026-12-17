@@ -5,6 +5,7 @@ SEANDROIDENFORCE marker only (the 13 MiB partition dump has trailing zeros that 
 NOTE: needs YOUR OWN dump of the phone's BOOT partition (Samsung proprietary, never commit it)."""
 import struct, hashlib, sys
 OUT, LOADER, TPL = sys.argv[1], sys.argv[2], sys.argv[3]
+MACHO = sys.argv[4] if len(sys.argv) > 4 else None   # optional: replace the chained zImage by a Mach-O kernel
 PART_SIZE = 13631488
 d = open(TPL, 'rb').read()
 hdr = bytearray(d[:2048])
@@ -26,7 +27,7 @@ assert idhash(kernel, ramdisk, second, dt) == bytes(hdr[0x240:0x260]), 'header i
 print('header id formula verified against template')
 loader = open(LOADER, 'rb').read()
 assert len(loader) <= 0x10000, 'loader too big'
-newk = loader.ljust(0x10000, b'\0') + kernel
+newk = loader.ljust(0x10000, b'\0') + (open(MACHO, 'rb').read() if MACHO else kernel)
 struct.pack_into('<I', hdr, 8, len(newk))
 hdr[0x240:0x260] = idhash(newk, ramdisk, second, dt)
 pad = lambda b: b + b'\0' * (up(len(b)) - len(b))

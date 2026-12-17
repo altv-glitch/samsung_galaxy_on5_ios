@@ -170,7 +170,105 @@ static void __attribute__((noreturn)) chain(void) {
 #endif
 }
 
+
+#ifdef BOOT_XNU
+#ifndef HOSTTEST
+extern void mmu_off(void);
+#endif
+/* ---------- boot a 32-bit XNU Mach-O (built by CI) ---------- */
+#define K_PHYS_BASE 0x40000000u
+#define K_VIRT_BASE 0x80000000u
+#define K_MEM_SIZE  0x10000000u
+#define BA_ADDR     0x40700000u
+#define DT_ADDR     0x40710000u
+#define TOP_KDATA   0x40800000u
+#define MH_MAGIC_32 0xfeedfaceu
+
+struct macho_hdr { uint32_t magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags; };
+struct macho_seg { uint32_t cmd, cmdsize; char name[16]; uint32_t vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, flags; };
+
+static void mcopy(volatile uint8_t *d, const uint8_t *s, uint32_t n) { while (n--) *d++ = *s++; }
+static void mzero(volatile uint8_t *d, uint32_t n) { while (n--) *d++ = 0; }
+static void w32(uint8_t **p, uint32_t v) { for (int i = 0; i < 4; i++) *(*p)++ = (uint8_t)(v >> (8 * i)); }
+static void dt_node(uint8_t **p, uint32_t nprops, uint32_t nchild) { w32(p, nprops); w32(p, nchild); }
+static void dt_prop(uint8_t **p, const char *name, const void *val, uint32_t len) {
+    uint8_t *q = *p; int i = 0;
+    for (; i < 32; i++) q[i] = 0;
+    for (i = 0; name[i] && i < 31; i++) q[i] = (uint8_t)name[i];
+    *p += 32; w32(p, len);
+    for (uint32_t k = 0; k < len; k++) (*p)[k] = ((const uint8_t *)val)[k];
+    for (uint32_t k = len; k & 3u; k++) (*p)[k] = 0;
+    *p += (len + 3u) & ~3u;
+}
+static void dt_str(uint8_t **p, const char *name, const char *v) { uint32_t n = 0; while (v[n]) n++; dt_prop(p, name, v, n + 1); }
+
+static uint32_t build_dt(uint8_t *base) {
+    uint8_t *p = base; uint32_t zero = 0;
+    dt_node(&p, 3, 4);                                   /* root */
+    dt_str(&p, "name", "device-tree"); dt_str(&p, "compatible", "exynos3475,o5lte"); dt_str(&p, "model", "SM-G550FY");
+    dt_node(&p, 1, 1); dt_str(&p, "name", "cpus");       /* /cpus */
+    dt_node(&p, 4, 0); dt_str(&p, "name", "cpu0"); dt_prop(&p, "reg", &zero, 4);
+    dt_prop(&p, "cpu-id", &zero, 4); dt_str(&p, "state", "running");
+    dt_node(&p, 1, 0); dt_str(&p, "name", "defaults");   /* /defaults (no pmap-io ranges yet) */
+    dt_node(&p, 1, 0); dt_str(&p, "name", "chosen");     /* /chosen */
+    dt_node(&p, 1, 0); dt_str(&p, "name", "memory-map"); /* /memory-map (empty) */
+    return (uint32_t)(p - base);
+}
+
+static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
+    const struct macho_hdr *h = (const struct macho_hdr *)img;
+    puts_("\n[XNU] Mach-O at "); puthex((uint32_t)(uintptr_t)img); putc_('\n');
+    if (h->magic != MH_MAGIC_32 || h->cputype != 12u) { puts_("NOT an armv7 Mach-O, abort\n"); for (;;) { } }
+    const uint8_t *lc = img + sizeof(*h);
+    uint32_t entry_v = 0, copied = 0;
+    for (uint32_t i = 0; i < h->ncmds; i++) {
+        uint32_t cmd = ((const uint32_t *)lc)[0], sz = ((const uint32_t *)lc)[1];
+        if (cmd == 1u) {
+            const struct macho_seg *s = (const struct macho_seg *)lc;
+            if (s->vmsize) {
+                uint32_t pa = s->vmaddr - K_VIRT_BASE + K_PHYS_BASE;
+                mcopy((volatile uint8_t *)(uintptr_t)pa, img + s->fileoff, s->filesize);
+                if (s->vmsize > s->filesize) mzero((volatile uint8_t *)(uintptr_t)(pa + s->filesize), s->vmsize - s->filesize);
+                copied += s->vmsize;
+                puts_(s->name); putc_(' '); puthex(pa); putc_(' '); puthex(s->vmsize); putc_('\n');
+            }
+        } else if (cmd == 5u) {                      /* LC_UNIXTHREAD: flavor, count, r0..r12,sp,lr,pc,cpsr */
+            entry_v = ((const uint32_t *)lc)[2 + 2 + 15];
+        }
+        lc += sz;
+    }
+    if (!entry_v) { puts_("no LC_UNIXTHREAD, abort\n"); for (;;) { } }
+    uint32_t entry_p = entry_v - K_VIRT_BASE + K_PHYS_BASE;
+    row("entry virt", entry_v, 0); row("entry phys", entry_p, 0); row("image bytes", copied, 0);
+
+    uint32_t dtlen = build_dt((uint8_t *)(uintptr_t)DT_ADDR);
+    volatile uint8_t *ba = (volatile uint8_t *)(uintptr_t)BA_ADDR;
+    mzero(ba, 320);
+    volatile uint16_t *ba16 = (volatile uint16_t *)ba; volatile uint32_t *ba32 = (volatile uint32_t *)ba;
+    ba16[0] = 2; ba16[1] = 2;                       /* Revision, Version */
+    ba32[1] = K_VIRT_BASE; ba32[2] = K_PHYS_BASE; ba32[3] = K_MEM_SIZE; ba32[4] = TOP_KDATA;
+    ba32[5] = 0x57c18000u; ba32[6] = 0; ba32[7] = 2880; ba32[8] = 720; ba32[9] = 1280; ba32[10] = 32;  /* Boot_Video */
+    ba32[11] = 0x1f45u;                              /* machineType (S-Boot id) */
+    ba32[12] = DT_ADDR; ba32[13] = dtlen;
+    { const char *cl = "-v cpus=1 debug=0x14e"; volatile char *d = (volatile char *)ba + 56; while (*cl) *d++ = *cl++; }
+    ba32[78] = 0; ba32[79] = K_MEM_SIZE;            /* bootFlags, memSizeActual */
+    row("boot_args", BA_ADDR, 0); row("dt len", dtlen, 0);
+    puts_("jumping to XNU in 3 s ...\n");
+    wait_seconds(3);
+
+    mmu_off();
+    icache_inval();
+    register uint32_t r0 __asm__("r0") = BA_ADDR;
+    register uint32_t r1 __asm__("r1") = 0;
+    __asm__ volatile("cpsid if, #0x13\n\tbx %2" :: "r"(r0), "r"(r1), "r"(entry_p));
+    __builtin_unreachable();
+}
+#endif
+
 static void finish(void) {
+#ifdef BOOT_XNU
+    boot_xnu((const uint8_t *)(uintptr_t)(g_orig_base + CHAIN_OFFSET));
+#endif
     puts_("\nBooting stock Android in ");
     putdec(CHAIN_SECONDS);
     puts_(" s ...\n");

@@ -1,4 +1,6 @@
 name: xnu-build
+permissions:
+  contents: write
 on:
   push:
   workflow_dispatch:
@@ -10,11 +12,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi console-setup-linux python3
       - run: bash loader/build.sh
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: loader
-          path: out/loader.bin
-          if-no-files-found: ignore
+          path: |
+            loader/out/loader.bin
+            loader/out/loader_xnu.bin
   xnu:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -29,14 +31,35 @@ jobs:
             libxml2-dev libblocksruntime-dev autoconf automake libtool git python3 perl make gcc g++
       - name: bootstrap tools (ld64, migcom, config, libdispatch)
         run: bash ci/bootstrap_tools.sh
-      - name: options + gen + compile
+      - name: patch + options + gen + compile + link
         run: python3 ci/xnu_build.py all
       - name: pack logs
         if: always()
-        run: tar czf xnu-logs.tgz -C work/xnubuild logs results.txt census.md mig_fail.txt summary.json 2>/dev/null || true
+        run: tar czf xnu-logs.tgz -C work/xnubuild logs results.txt census.md mig_fail.txt summary.json link.log link2.log 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: xnu-logs
           path: xnu-logs.tgz
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mach_kernel
+          path: work/xnubuild/mach_kernel
+  release:
+    needs: [loader, xnu]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: publish rolling release latest-build (kernel and loader only, no device dumps)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create latest-build -R "$GITHUB_REPOSITORY" --prerelease --title "latest build" \
+            --notes "Rolling build of commit $GITHUB_SHA: mach_kernel (armv7 XNU), loader.bin (probe), loader_xnu.bin (XNU boot loader)." \
+            dl/mach_kernel/mach_kernel dl/loader/loader/out/loader.bin dl/loader/loader/out/loader_xnu.bin \
+            || gh release create latest-build -R "$GITHUB_REPOSITORY" --prerelease --title "latest build" --notes "build $GITHUB_SHA" $(find dl -type f)
