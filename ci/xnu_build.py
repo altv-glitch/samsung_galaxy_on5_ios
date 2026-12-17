@@ -103,6 +103,7 @@ def flags_for(path):
     if path.startswith('osfmk/'):
         f.append('-DMACH_KERNEL_PRIVATE')
     if path.startswith('bsd/') or '/bsdgen/' in path:
+        f += ['-include', GEN + '/bsd_prelude.h']
         f += ['-include', 'meta_features.h', '-DDRIVER_PRIVATE', '-DBSD_KERNEL_PRIVATE', '-DLP64_DEBUG=0',
               '-D_KERNEL_BUILD', '-DKERNEL_BUILD', '-DBSD_BUILD']
     if '/mig_src/' in path:
@@ -222,7 +223,9 @@ def gen_misc():
     open(GEN + '/mig_prelude.h', 'w').write(
         '#include <mach/message.h>\n'
         'extern void mach_msg_destroy_from_kernel(mach_msg_header_t *);\n'
-        'extern mach_msg_return_t mach_msg(mach_msg_header_t *, mach_msg_option_t, mach_msg_size_t, mach_msg_size_t, mach_port_name_t, mach_msg_timeout_t, mach_port_name_t);\n')
+        'extern mach_msg_return_t mach_msg();\n'
+        'extern void *memchr(const void *, int, __SIZE_TYPE__);\n')
+    open(GEN + '/bsd_prelude.h', 'w').write('#define STATIC static\nvoid kmstartup(void);\n')
     open(GEN + '/cxx_prelude.h', 'w').write('typedef char *io_buf_ptr_t;\n')
     # libkern/version.h and version.c
     env = dict(os.environ, SRCROOT=SRC, OBJROOT=B)
@@ -315,8 +318,8 @@ def compile_one(path):
     open(log, 'w').write(out)
     first = ''
     if not ok:
-        m = re.search(r'(fatal error|error): .*', out)
-        first = m.group(0)[:160] if m else out[:160]
+        errs = re.findall(r'(?:fatal error|error): .*', out)
+        first = ' || '.join(e[:110] for e in errs[:3]) if errs else out[:160]
     return path, ok, first
 
 
