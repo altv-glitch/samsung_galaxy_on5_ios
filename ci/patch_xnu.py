@@ -28,6 +28,41 @@ def mark(row0, color):
             '\tmovw\tr3, #%d\n9999:\tstr\tr2, [r12], #4\n\tsubs\tr3, r3, #1\n\tbne\t9999b\n'
             % (base & 0xffff, base >> 16, color & 0xffff, color >> 16, 720 * 24))
 
+MBOX_PHYS = 0x4fff0000   # RAM mailbox (survives a warm reset; the loader prints it on the next boot)
+MBOX_VIRT = 0x8fff0000
+
+def _mov32(reg, v):
+    return '\tmovw\t%s, #0x%04x\n\tmovt\t%s, #0x%04x\n' % (reg, v & 0xffff, reg, v >> 16)
+
+def mbox_phys(slot, val):          # MMU off: caches are off too, plain stores reach DRAM. Clobbers r12, r2
+    return _mov32('r12', MBOX_PHYS + 4 * slot) + _mov32('r2', val) + '\tstr\tr2, [r12]\n'
+
+def mbox_virt(slot, val):          # MMU on, kernel map: write + clean the line to DRAM. Clobbers r12, r2
+    return (_mov32('r12', MBOX_VIRT + 4 * slot) + _mov32('r2', 0xA5000000 | val) +
+            '\tstr\tr2, [r12]\n\tmcr\tp15, 0, r12, c7, c10, 1\n\tdsb\n')
+
+def patch_exceptions():
+    p = SRC + '/osfmk/arm/locore.s'
+    s = open(p).read()
+    if 'o5 exc log' in s:
+        print('exception logging already patched'); return
+    kinds = {'reset': 1, 'undef': 2, 'prefabt': 3, 'dataabt': 4, 'addrexc': 5}
+    def log(kind):
+        return ('\t// o5 exc log: record the fault in the RAM mailbox and hang\n' + _mov32('r12', MBOX_VIRT + 64) +
+                '\tmov\tr11, #%d\n\tstr\tr11, [r12, #0]\n\tstr\tlr, [r12, #4]\n\tmrs\tr11, spsr\n\tstr\tr11, [r12, #8]\n'
+                '\tmrc\tp15, 0, r11, c5, c0, 0\n\tstr\tr11, [r12, #12]\n\tmrc\tp15, 0, r11, c6, c0, 0\n\tstr\tr11, [r12, #16]\n'
+                '\tmrc\tp15, 0, r11, c5, c0, 1\n\tstr\tr11, [r12, #20]\n\tmrc\tp15, 0, r11, c6, c0, 2\n\tstr\tr11, [r12, #24]\n'
+                '\tstr\tsp, [r12, #28]\n\tmcr\tp15, 0, r12, c7, c10, 1\n\tdsb\n9996:\tb\t9996b\n' % kind)
+    rx = re.compile(r'(LEXT\(fleh_(reset|undef|prefabt|dataabt|addrexc)\)[ \t]*\n)')
+    n = [0]
+    def rep(m):
+        n[0] += 1
+        return m.group(1) + log(kinds[m.group(2)])
+    s = rx.sub(rep, s)
+    assert n[0] == 5, 'expected 5 fleh_* labels, got %d' % n[0]
+    open(p, 'w').write(s)
+    print('locore.s: exception logging into RAM mailbox')
+
 def patch_start():
     p = SRC + '/osfmk/arm/start.s'
     s = open(p).read()
@@ -35,23 +70,14 @@ def patch_start():
         print('start.s already patched'); return
     a = "LEXT(_start)\n\t// r0 has the boot-args pointer \n\t// r1 set to zero\n\tmov\t\tr1, #0\n"
     assert s.count(a) == 1, 'start.s _start anchor'
-    s = s.replace(a, a + '\t// o5 marker A: _start reached (red)\n' + mark(0, 0x00ff0000))
-    # map the S-Boot framebuffer (phys 0x57c00000, 1 MB section) at VA 0xC0000000 so later stages can draw after the MMU is on
-    fbmap = ('\t// o5: extra L1 section for the framebuffer at VA 0xC0000000\n'
-             '\tmovw\tr12, #0x3000\n\tadd\tr12, r4, r12\n\tmovw\tr2, #0x0412\n\tmovt\tr2, #0x57c0\n'
-             '\tstr\tr2, [r12]\n\tmcr\tp15, 0, r12, c7, c10, 1\n\tdsb\n')
+    s = s.replace(a, a + '\t// o5 marker A: _start reached (red)\n' + mark(0, 0x00ff0000) + mbox_phys(0, 0x4f354c47) + mbox_phys(1, 0xA0))
     b = "\t// set SCTLR\n\tmrc\t\tp15, 0, r11, c1, c0, 0\t\t\t\t// read  system control\n"
     assert s.count(b) == 1, 'start.s SCTLR anchor'
-    s = s.replace(b, '\t// o5 marker B: page tables ready, enabling MMU (green)\n' + mark(32, 0x0000ff00) + fbmap + b)
+    s = s.replace(b, '\t// o5 marker B: page tables ready, enabling MMU (green)\n' + mark(32, 0x0000ff00) + mbox_phys(2, 0xB0) + b)
     import re as _re
     rx = _re.compile(r'(\tisb[^\n]*// before moving on\n)(\n#if __ARM_VFP__)')
     assert len(rx.findall(s)) == 1, 'start.s post-MMU anchor'
-    # marker C: first instructions with the MMU on, drawn through the new VA mapping (blue bar, 24x24 px at row 64)
-    mc = ('\t// o5 marker C: MMU is on (blue 24x24 block at row 64)\n'
-          '\tmovw\tr12, #0x%04x\n\tmovt\tr12, #0x%04x\n\tmovw\tr2, #0x00ff\n\tmovt\tr2, #0x0000\n'
-          '\tmov\tr3, #24\n9998:\tmov\tr1, #24\n\tmov\tr5, r12\n9997:\tstr\tr2, [r5], #4\n\tsubs\tr1, r1, #1\n\tbne\t9997b\n'
-          '\tadd\tr12, r12, #2880\n\tsubs\tr3, r3, #1\n\tbne\t9998b\n'
-          % ((0xC0018000 + 64 * 2880) & 0xffff, (0xC0018000 + 64 * 2880) >> 16))
+    mc = mbox_virt(3, 0xC0)
     s = rx.sub(lambda m: m.group(1) + mc + m.group(2), s)
     open(p, 'w').write(s)
     print('start.s patched: markers A (red) and B (green)')
@@ -62,13 +88,12 @@ def patch_arm_init():
     if 'o5_stage' in s:
         print('arm_init.c already patched'); return
     helper = '''
-/* o5: progress bar on the S-Boot framebuffer (VA 0xC0000000 maps phys 0x57c00000, see start.s patch). Bar n is 24*n px wide. */
+/* o5: progress log in the RAM mailbox (kernel VA 0x8fff0000 = phys 0x4fff0000); the loader prints it after a reset. */
 static inline void o5_stage(unsigned n)
 {
-	volatile unsigned *fb = (volatile unsigned *)(0xC0018000u + 96u * 2880u);
-	for (unsigned y = 0; y < 24; y++)
-		for (unsigned x = 0; x < 24 * n; x++)
-			fb[y * 720 + x] = 0x00ffff00u;
+	volatile unsigned *m = (volatile unsigned *)0x8fff0000u + 4 + n;
+	*m = 0xA5000000u | n;
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(m) : "memory");
 }
 '''
     i = s.index('\narm_init(')
@@ -89,5 +114,6 @@ static inline void o5_stage(unsigned n)
 
 if __name__ == '__main__':
     patch_locore()
+    patch_exceptions()
     patch_start()
     patch_arm_init()

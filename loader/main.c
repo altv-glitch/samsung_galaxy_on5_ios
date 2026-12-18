@@ -218,6 +218,22 @@ static uint32_t build_dt(uint8_t *base) {
 static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
     const struct macho_hdr *h = (const struct macho_hdr *)img;
     puts_("\n[XNU] Mach-O at "); puthex((uint32_t)(uintptr_t)img); putc_('\n');
+    {   /* RAM mailbox written by the previous XNU run (kernel patches in ci/patch_xnu.py); DRAM usually survives a warm reset */
+        volatile uint32_t *mb = (volatile uint32_t *)0x4fff0000u;
+        if (mb[0] == 0x4f354c47u) {
+            puts_("[PREV RUN MAILBOX]\n");
+            for (uint32_t i = 1; i < 16; i++) if (mb[i]) { puts_(" slot "); putdec(i); puts_(": "); puthex(mb[i]); putc_('\n'); }
+            if (mb[16]) {
+                puts_(" EXC kind "); putdec(mb[16]); puts_(" (2 undef 3 pabt 4 dabt)\n");
+                row(" lr", mb[17], 0); row(" spsr", mb[18], 0); row(" DFSR", mb[19], 0); row(" DFAR", mb[20], 0);
+                row(" IFSR", mb[21], 0); row(" IFAR", mb[22], 0); row(" sp", mb[23], 0);
+            }
+            wait_seconds(10);
+        } else {
+            puts_("[mailbox: no data from previous run]\n");
+        }
+        for (uint32_t i = 0; i < 64; i++) mb[i] = 0;
+    }
     if (h->magic != MH_MAGIC_32 || h->cputype != 12u) { puts_("NOT an armv7 Mach-O, abort\n"); for (;;) { } }
     const uint8_t *lc = img + sizeof(*h);
     uint32_t entry_v = 0, copied = 0;
