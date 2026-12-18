@@ -223,8 +223,13 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
         if (mb[0] != 0x4f354c47u) {
             puts_("[mailbox: no data from previous run]\n");
         } else {
-            puts_("[PREV RUN MAILBOX]\n");
-            for (uint32_t i = 1; i < 16; i++) if (mb[i]) { puts_(" slot "); putdec(i); puts_(": "); puthex(mb[i]); putc_('\n'); }
+            fb_fill(col_bg); cx = 0; cy = 0;   /* own screen so nothing scrolls off */
+            puts_("[PREV RUN MAILBOX] (stage n = slot 4+n)\n");
+            { uint32_t k = 0;
+              for (uint32_t i = 1; i < 16; i++) if (mb[i]) {
+                  putdec(i); putc_('='); puthex(mb[i]); putc_(++k % 2 ? ' ' : '\n');
+              }
+              if (k % 2) putc_('\n'); }
             if (mb[16]) {
                 puts_(" EXC kind "); putdec(mb[16]); puts_(" (2 undef 3 pabt 4 dabt)\n");
                 row(" lr", mb[17], 0); row(" spsr", mb[18], 0); row(" DFSR", mb[19], 0); row(" DFAR", mb[20], 0);
