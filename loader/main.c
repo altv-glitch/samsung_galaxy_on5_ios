@@ -230,10 +230,10 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
                   putdec(i); putc_('='); puthex(mb[i]); putc_(++k % 2 ? ' ' : '\n');
               }
               if (k % 2) putc_('\n'); }
-            if (mb[16]) {
-                puts_(" EXC kind "); putdec(mb[16]); puts_(" (2 undef 3 pabt 4 dabt)\n");
-                row(" lr", mb[17], 0); row(" spsr", mb[18], 0); row(" DFSR", mb[19], 0); row(" DFAR", mb[20], 0);
-                row(" IFSR", mb[21], 0); row(" IFAR", mb[22], 0); row(" sp", mb[23], 0);
+            if (mb[32]) {
+                puts_(" EXC kind "); putdec(mb[32]); puts_(" (2 undef 3 pabt 4 dabt)\n");
+                row(" lr", mb[33], 0); row(" spsr", mb[34], 0); row(" DFSR", mb[35], 0); row(" DFAR", mb[36], 0);
+                row(" IFSR", mb[37], 0); row(" IFAR", mb[38], 0); row(" sp", mb[39], 0);
             }
             row(" console chars", mb[30], 0);
             puts_("holding 20 s, then the kernel console text ...\n");

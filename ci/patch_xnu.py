@@ -48,7 +48,7 @@ def patch_exceptions():
         print('exception logging already patched'); return
     kinds = {'reset': 1, 'undef': 2, 'prefabt': 3, 'dataabt': 4, 'addrexc': 5}
     def log(kind):
-        return ('\t// o5 exc log: record the fault in the RAM mailbox and hang\n' + _mov32('r12', MBOX_VIRT + 64) +
+        return ('\t// o5 exc log: record the fault in the RAM mailbox and hang\n' + _mov32('r12', MBOX_VIRT + 128) +
                 '\tmov\tr11, #%d\n\tstr\tr11, [r12, #0]\n\tstr\tlr, [r12, #4]\n\tmrs\tr11, spsr\n\tstr\tr11, [r12, #8]\n'
                 '\tmrc\tp15, 0, r11, c5, c0, 0\n\tstr\tr11, [r12, #12]\n\tmrc\tp15, 0, r11, c6, c0, 0\n\tstr\tr11, [r12, #16]\n'
                 '\tmrc\tp15, 0, r11, c5, c0, 1\n\tstr\tr11, [r12, #20]\n\tmrc\tp15, 0, r11, c6, c0, 2\n\tstr\tr11, [r12, #24]\n'
@@ -112,8 +112,24 @@ static inline void o5_stage(unsigned n)
     open(p, 'w').write(s)
     print('arm_init.c patched: progress bar stages 2..13')
 
+def patch_vm_init():
+    """Our kernel has no __PRELINK_TEXT: segPRELINKTEXTB would be 0 and arm_vm_prot_init() then marks
+    [0, end_kern) -- i.e. the whole kernel text -- non-executable (prefetch abort, IFSR 0xd). Place the
+    (empty) prelink segments at end_kern instead."""
+    p = SRC + '/osfmk/arm/arm_vm_init.c'
+    s = open(p).read()
+    if 'o5 no prelink' in s:
+        print('arm_vm_init.c already patched'); return
+    a = "\tend_kern = round_page(getlastaddr());   /* Force end to next page */\n"
+    assert s.count(a) == 1, 'arm_vm_init anchor'
+    s = s.replace(a, a + "\t/* o5 no prelink */\n\tif (segPRELINKTEXTB == 0) { segPRELINKTEXTB = end_kern; segSizePRELINKTEXT = 0; }\n"
+                  "\tif (segPRELINKINFOB == 0) { segPRELINKINFOB = end_kern; segSizePRELINKINFO = 0; }\n")
+    open(p, 'w').write(s)
+    print('arm_vm_init.c: empty prelink segments placed at end_kern')
+
 if __name__ == '__main__':
     patch_locore()
     patch_exceptions()
     patch_start()
     patch_arm_init()
+    patch_vm_init()
