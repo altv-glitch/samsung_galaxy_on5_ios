@@ -228,7 +228,8 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
                 row(" lr", mb[17], 0); row(" spsr", mb[18], 0); row(" DFSR", mb[19], 0); row(" DFAR", mb[20], 0);
                 row(" IFSR", mb[21], 0); row(" IFAR", mb[22], 0); row(" sp", mb[23], 0);
             }
-            wait_seconds(10);
+            puts_("holding 60 s so you can photograph this ...\n");
+            wait_seconds(60);
         } else {
             puts_("[mailbox: no data from previous run]\n");
         }
