@@ -58,8 +58,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest-build -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-          gh release create latest-build -R "$GITHUB_REPOSITORY" --prerelease --title "latest build" \
+          find dl -type f
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="latest-build")|.id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || true
+          done
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/latest-build" || true
+          gh release create latest-build -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "latest build" \
             --notes "Rolling build of commit $GITHUB_SHA: mach_kernel (armv7 XNU), loader.bin (probe), loader_xnu.bin (XNU boot loader)." \
-            dl/mach_kernel/mach_kernel dl/loader/loader/out/loader.bin dl/loader/loader/out/loader_xnu.bin \
-            || gh release create latest-build -R "$GITHUB_REPOSITORY" --prerelease --title "latest build" --notes "build $GITHUB_SHA" $(find dl -type f)
+            $(find dl -type f)
