@@ -8,10 +8,6 @@
 #include <mach/machine/vm_types.h>
 #include <stdint.h>
 
-#define O5_RAMLOG_SIZE 0x10000
-static char o5_ramlog[O5_RAMLOG_SIZE];
-static unsigned o5_ramlog_pos;
-
 PE_state_t PE_state;
 uint8_t gPlatformECID[8];
 uint32_t gPlatformMemoryID;
@@ -26,14 +22,23 @@ void (*PE_kputc)(char c);
 void (*PE_putc)(char c);
 int (*PE_poll_input)(unsigned int options, char *c);
 void (*PE_arm_debug_panic_hook)(const char *str);
-unsigned int disable_serial_output = 1;
+unsigned int disable_serial_output = 0;
 
 static timebase_callback_func tb_cb;
 
+/* Console = RAM ring at kernel VA 0x8fff1000 (phys 0x4fff1000); write position in mailbox word 30. Every char is cleaned
+ * to DRAM so that the text survives a hang + warm reset; the loader prints the tail of it on the next boot. */
+#define O5_LOG_VA 0x8fff1000u
+#define O5_LOG_SZ 0x8000u
 static void o5_putc(char c)
 {
-	o5_ramlog[o5_ramlog_pos++ % O5_RAMLOG_SIZE] = c;
-	/* TODO: mirror to framebuffer text console */
+	volatile unsigned *pos = (volatile unsigned *)0x8fff0078u;
+	volatile char *log = (volatile char *)O5_LOG_VA;
+	unsigned p = *pos;
+	volatile char *at = log + (p % O5_LOG_SZ);
+	*at = c;
+	*pos = p + 1;
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 1\n\tmcr p15, 0, %1, c7, c10, 1\n\tdsb" :: "r"(at), "r"(pos) : "memory");
 }
 int serial_init(void) { return 1; }
 void serial_putc(char c) { o5_putc(c); }
@@ -71,7 +76,7 @@ void PE_init_platform(boolean_t vm_initialized, void *args)
 	gPEClockFrequencyInfo.bus_clock_rate_hz = 24000000;
 	gPEClockFrequencyInfo.cpu_clock_rate_hz = 1400000000;
 }
-void PE_init_kprintf(boolean_t vm_initialized) { (void)vm_initialized; PE_kputc = o5_putc; }
+void PE_init_kprintf(boolean_t vm_initialized) { (void)vm_initialized; PE_kputc = o5_putc; disable_serial_output = 0; }
 void PE_init_printf(boolean_t vm_initialized) { (void)vm_initialized; PE_putc = o5_putc; }
 void PE_init_iokit(void) { }
 void PE_register_timebase_callback(timebase_callback_func cb) { tb_cb = cb; }

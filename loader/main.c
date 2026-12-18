@@ -220,7 +220,9 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
     puts_("\n[XNU] Mach-O at "); puthex((uint32_t)(uintptr_t)img); putc_('\n');
     {   /* RAM mailbox written by the previous XNU run (kernel patches in ci/patch_xnu.py); DRAM usually survives a warm reset */
         volatile uint32_t *mb = (volatile uint32_t *)0x4fff0000u;
-        if (mb[0] == 0x4f354c47u) {
+        if (mb[0] != 0x4f354c47u) {
+            puts_("[mailbox: no data from previous run]\n");
+        } else {
             puts_("[PREV RUN MAILBOX]\n");
             for (uint32_t i = 1; i < 16; i++) if (mb[i]) { puts_(" slot "); putdec(i); puts_(": "); puthex(mb[i]); putc_('\n'); }
             if (mb[16]) {
@@ -228,12 +230,25 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
                 row(" lr", mb[17], 0); row(" spsr", mb[18], 0); row(" DFSR", mb[19], 0); row(" DFAR", mb[20], 0);
                 row(" IFSR", mb[21], 0); row(" IFAR", mb[22], 0); row(" sp", mb[23], 0);
             }
-            puts_("holding 60 s so you can photograph this ...\n");
-            wait_seconds(60);
-        } else {
-            puts_("[mailbox: no data from previous run]\n");
+            row(" console chars", mb[30], 0);
+            puts_("holding 20 s, then the kernel console text ...\n");
+            wait_seconds(20);
+            if (mb[30]) {   /* kernel console = RAM ring written by platform/exynos3475/platform.c */
+                volatile char *lg = (volatile char *)0x4fff1000u;
+                uint32_t pos = mb[30];
+                uint32_t n = pos < 1400u ? pos : 1400u;
+                fb_fill(col_bg); cx = 0; cy = 0;
+                puts_("[KERNEL CONSOLE TAIL] chars="); putdec(pos); putc_('\n');
+                for (uint32_t i = 0; i < n; i++) {
+                    char ch = lg[(pos - n + i) % 0x8000u];
+                    if (ch == '\n' || (ch >= 32 && ch < 127)) putc_(ch);
+                }
+                puts_("\n--- holding 60 s ---\n");
+                wait_seconds(60);
+            }
         }
         for (uint32_t i = 0; i < 64; i++) mb[i] = 0;
+        for (uint32_t i = 0; i < 0x2000; i++) ((volatile uint32_t *)0x4fff1000u)[i] = 0;
     }
     if (h->magic != MH_MAGIC_32 || h->cputype != 12u) { puts_("NOT an armv7 Mach-O, abort\n"); for (;;) { } }
     const uint8_t *lc = img + sizeof(*h);
