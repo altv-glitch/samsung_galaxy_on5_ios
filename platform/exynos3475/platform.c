@@ -2,6 +2,8 @@
  * No UART is reachable without a jig, so console output goes to a RAM log ring (physical 0x7f000000
  * region, later also the S-Boot framebuffer at 0x57c18000, 720x1280 XRGB). */
 #include <pexpert/pexpert.h>
+#include <pexpert/arm/boot.h>
+#include <pexpert/device_tree.h>
 #include <kern/debug.h>
 #include <mach/machine/vm_types.h>
 #include <stdint.h>
@@ -41,14 +43,27 @@ static int o5_poll_input(unsigned int options, char *c) { (void)options; (void)c
 
 void PE_init_platform(boolean_t vm_initialized, void *args)
 {
+	boot_args *ba = (boot_args *)args;
+
 	if (vm_initialized) {
 		extern void o5_irq_init(void);
 		o5_irq_init();
 	}
-	if (!vm_initialized) {
-		PE_state.bootArgs = args;
+	if (PE_state.initialized == FALSE) {
 		PE_state.initialized = TRUE;
+		PE_state.bootArgs = ba;
+		PE_state.deviceTreeHead = ba->deviceTreeP;      /* virtual address, set by the loader */
+		PE_state.video.v_baseAddr = ba->Video.v_baseAddr;
+		PE_state.video.v_rowBytes = ba->Video.v_rowBytes;
+		PE_state.video.v_width = ba->Video.v_width;
+		PE_state.video.v_height = ba->Video.v_height;
+		PE_state.video.v_depth = (ba->Video.v_depth >> kBootVideoDepthDepthShift) & kBootVideoDepthMask;
+		PE_state.video.v_rotate = (ba->Video.v_depth >> kBootVideoDepthRotateShift) & kBootVideoDepthMask;
+		PE_state.video.v_scale = ((ba->Video.v_depth >> kBootVideoDepthScaleShift) & kBootVideoDepthMask) + 1;
+		PE_state.video.v_display = ba->Video.v_display;
 	}
+	if (!vm_initialized)
+		DTInit(PE_state.deviceTreeHead);
 	PE_kputc = o5_putc;
 	PE_putc = o5_putc;
 	PE_poll_input = o5_poll_input;
