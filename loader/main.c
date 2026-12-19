@@ -238,6 +238,7 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
             row(" console chars", mb[30], 0);
             if (mb[31]) row(" last klog msg ptr", mb[31], 0);
             row(" irq count", mb[40], 0); row(" last IAR", mb[41], 0); row(" mark", mb[42], 0); row(" storm guard", mb[43], 0);
+            if (mb[44] || mb[49]) { row(" PANIC fmt", mb[44], 0); row(" caller", mb[45], 0); row(" arg0", mb[46], 0); row(" arg1", mb[47], 0); row(" arg2", mb[48], 0); row(" spin", mb[49], 0); }
             puts_("holding 20 s, then the kernel console text ...\n");
             wait_seconds(20);
             if (mb[30]) {   /* kernel console = RAM ring written by platform/exynos3475/platform.c */

@@ -202,6 +202,44 @@ def patch_console_startup():
         open(p, 'w').write(s)
         print('startup.c: kernel_bootstrap_log -> mailbox slot 31')
 
+def patch_panic_commpage():
+    """Mailbox hooks: panic() format/caller/args (slots 44..48, spin flag 49); commpage_populate progress marks (slot 42)."""
+    p = SRC + '/osfmk/kern/debug.c'
+    s = open(p).read()
+    if 'o5 panic' not in s:
+        a = '\t\t\t*ctx, uint64_t panic_options_mask, unsigned long panic_caller)\n{\n'
+        assert s.count(a) == 1, 'panic_trap_to_debugger anchor'
+        hook = ('\t{ /* o5 panic */ volatile unsigned *o5p = (volatile unsigned *)0x8fff0000u; char *o5a = panic_args ? *(char **)panic_args : (char *)0;\n'
+                '\t  o5p[44] = (unsigned)panic_format_str; o5p[45] = (unsigned)panic_caller;\n'
+                '\t  if (o5a) { o5p[46] = ((unsigned *)o5a)[0]; o5p[47] = ((unsigned *)o5a)[1]; o5p[48] = ((unsigned *)o5a)[2]; }\n'
+                '\t  __asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tmcr p15, 0, %1, c7, c10, 1\\n\\tdsb" :: "r"(o5p + 44), "r"(o5p + 48) : "memory"); }\n')
+        s = s.replace(a, a + hook)
+        b = 'panic_spin_forever()\n{\n'
+        assert s.count(b) == 1, 'panic_spin_forever anchor'
+        s = s.replace(b, b + '\t{ volatile unsigned *o5q = (volatile unsigned *)0x8fff0000u + 49; *o5q = 0xDEAD0001u;\n'
+                      '\t  __asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5q) : "memory"); }\n')
+        open(p, 'w').write(s)
+        print('debug.c: panic hook -> mailbox 44..49')
+    p = SRC + '/osfmk/arm/commpage/commpage.c'
+    s = open(p).read()
+    if 'O5_MARK' not in s:
+        macro = ('#define O5_MARK(n) do { volatile unsigned *o5mm = (volatile unsigned *)0x8fff0000u + 42; *o5mm = (n); \\\n'
+                 '\t__asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5mm) : "memory"); } while (0)\n')
+        hook = 'void\ncommpage_populate(\n\tvoid)\n{'
+        assert s.count(hook) == 1, 'commpage_populate anchor'
+        s = s.replace(hook, macro + hook)
+        for a, n in [('\tsharedpage_rw_addr = pmap_create_sharedpage();\n', 10), ('\tcommpage_init_cpu_capabilities();\n', 11),
+                     ('\tcommpage_set_timestamp(0, 0, 0, 0, 0);\n', 12), ('\tcpufamily = cpuid_get_cpufamily();\n', 13),
+                     ('\tcommpage_update_timebase();\n', 14),
+                     ('\tclock_get_boottime_microtime(&secs, &microsecs);\n', 15),
+                     ('\tcommpage_update_kdebug_state();\n', 16)]:
+            k = s.index('commpage_populate(\n')
+            assert s.count(a) >= 1, 'commpage anchor ' + a
+            j = s.index(a, k)
+            s = s[:j + len(a)] + '\tO5_MARK(%d);\n' % n + s[j + len(a):]
+        open(p, 'w').write(s)
+        print('commpage.c: progress marks 10..16')
+
 if __name__ == '__main__':
     patch_locore()
     patch_exceptions()
@@ -210,3 +248,4 @@ if __name__ == '__main__':
     patch_vm_init()
     patch_cpu()
     patch_console_startup()
+    patch_panic_commpage()
