@@ -290,7 +290,7 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
     ba32[5] = 0x57c18000u; ba32[6] = 0; ba32[7] = 2880; ba32[8] = 720; ba32[9] = 1280; ba32[10] = 32;  /* Boot_Video */
     ba32[11] = 0x1f45u;                              /* machineType (S-Boot id) */
     ba32[12] = DT_ADDR - K_PHYS_BASE + K_VIRT_BASE; ba32[13] = dtlen;   /* XNU reads deviceTreeP as a VIRTUAL address */
-    { const char *cl = "-v cpus=1 debug=0x14e"; volatile char *d = (volatile char *)ba + 56; while (*cl) *d++ = *cl++; }
+    { const char *cl = "-v cpus=1 debug=0x14e ncl=512"; volatile char *d = (volatile char *)ba + 56; while (*cl) *d++ = *cl++; }
     ba32[78] = 0; ba32[79] = K_MEM_SIZE;            /* bootFlags, memSizeActual */
     row("boot_args", BA_ADDR, 0); row("dt len", dtlen, 0);
     puts_("jumping to XNU in 3 s ...\n");
