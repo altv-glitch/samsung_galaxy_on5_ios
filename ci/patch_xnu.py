@@ -187,6 +187,18 @@ def patch_console_startup():
         j = s.index(a, i)
         s = s[:j] + ('\t{ /* o5 klog */ volatile unsigned *o5m = (volatile unsigned *)0x8fff0000u + 31; *o5m = (unsigned)message;\n'
                       '\t  __asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5m) : "memory"); }\n' + a) + s[j + len(a):]
+        macro = ('#define O5_MARK(n) do { volatile unsigned *o5mm = (volatile unsigned *)0x8fff0000u + 42; *o5mm = (n); \\\n'
+                 '\t__asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5mm) : "memory"); } while (0)\n')
+        hook = 'static inline void\nkernel_bootstrap_log(const char *message)'
+        assert s.count(hook) == 1
+        s = s.replace(hook, macro + hook)
+        for a, repl in [('\t(void) spllo();\t\t/* Allow interruptions */\n', '\tO5_MARK(1);\n%s\tO5_MARK(2);\n'),
+                        ('\tvm_shared_region_init();\n', '%s\tO5_MARK(3);\n'),
+                        ('\tvm_commpage_init();\n', '%s\tO5_MARK(4);\n'),
+                        ('\tvm_commpage_text_init();\n', '%s\tO5_MARK(5);\n')]:
+            k = s.index('kernel_bootstrap_thread(void)')
+            j = s.index(a, k)
+            s = s[:j] + (repl % a) + s[j + len(a):]
         open(p, 'w').write(s)
         print('startup.c: kernel_bootstrap_log -> mailbox slot 31')
 

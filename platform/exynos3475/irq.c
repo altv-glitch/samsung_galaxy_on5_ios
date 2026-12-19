@@ -30,16 +30,37 @@ void o5_irq_init(void)
 	o5_irq_ready = 1;
 }
 
+/* mailbox (kernel VA 0x8fff0000): 40 = IRQ count, 41 = last IAR, 43 = storm guard tripped (count) */
+static inline void o5_mb(unsigned slot, unsigned v)
+{
+	volatile unsigned *m = (volatile unsigned *)0x8fff0000u + slot;
+	*m = v;
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 1\n\tdsb" :: "r"(m) : "memory");
+}
+
 /* called from fleh_irq_handler on the interrupt stack with IRQs masked */
 void o5_irq_dispatch(void)
 {
+	static uint32_t n;
 	uint32_t iar, id;
 	if (!o5_irq_ready)
 		return;
 	iar = gicc[0x00C / 4];           /* GICC_IAR */
 	id = iar & 0x3ff;
-	if (id == 27)
-		rtclock_intr(0);
+	n++;
+	if (n < 64 || (n & 0xfff) == 0) {
+		o5_mb(40, n);
+		o5_mb(41, iar);
+	}
+	if (id == 27) {
+		if (n > 200000) {
+			/* bring-up guard: the timer is a level IRQ; if rtclock never re-arms it we would storm forever */
+			__asm__ volatile("mcr p15, 0, %0, c14, c3, 1" :: "r"(3));   /* CNTV_CTL: enable + IMASK */
+			o5_mb(43, n);
+		} else {
+			rtclock_intr(0);
+		}
+	}
 	if (id < 1020)
 		gicc[0x010 / 4] = iar;   /* GICC_EOIR */
 }
