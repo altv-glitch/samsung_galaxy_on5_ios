@@ -182,9 +182,11 @@ def patch_console_startup():
     s = open(p).read()
     if 'o5 klog' not in s:
         a = '\tkernel_debug_string_early(message);\n}'
-        assert s.count(a) == 1, 'startup.c klog anchor'
-        s = s.replace(a, '\t{ /* o5 klog */ volatile unsigned *o5m = (volatile unsigned *)0x8fff0000u + 31; *o5m = (unsigned)message;\n'
-                      '\t  __asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5m) : "memory"); }\n' + a)
+        assert s.count(a) >= 1, 'startup.c klog anchor'
+        i = s.index('kernel_bootstrap_log(const char *message)')   # first helper only
+        j = s.index(a, i)
+        s = s[:j] + ('\t{ /* o5 klog */ volatile unsigned *o5m = (volatile unsigned *)0x8fff0000u + 31; *o5m = (unsigned)message;\n'
+                      '\t  __asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5m) : "memory"); }\n' + a) + s[j + len(a):]
         open(p, 'w').write(s)
         print('startup.c: kernel_bootstrap_log -> mailbox slot 31')
 
