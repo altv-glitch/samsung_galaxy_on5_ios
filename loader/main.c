@@ -226,7 +226,7 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
             fb_fill(col_bg); cx = 0; cy = 0;   /* own screen so nothing scrolls off */
             puts_("[PREV RUN MAILBOX] (stage n = slot 4+n)\n");
             { uint32_t k = 0;
-              for (uint32_t i = 1; i < 16; i++) if (mb[i]) {
+              for (uint32_t i = 1; i < 30; i++) if (mb[i]) {
                   putdec(i); putc_('='); puthex(mb[i]); putc_(++k % 2 ? ' ' : '\n');
               }
               if (k % 2) putc_('\n'); }

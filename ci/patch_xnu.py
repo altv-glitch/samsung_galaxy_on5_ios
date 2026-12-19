@@ -106,6 +106,12 @@ static inline void o5_stage(unsigned n)
     for a, n in pts:
         assert s.count(a) == 1, 'arm_init anchor ' + a
         s = s.replace(a, a + '\to5_stage(%d);\n' % n)
+    for a, n in [("\tpanic_init();\n", 14), ("\tPE_init_kprintf(FALSE);\n", 15), ("\tPE_create_console();\n", 16),
+                 ("\tPE_init_printf(FALSE);\n", 17), ("\tcpu_machine_idle_init(TRUE);\n", 18),
+                 ("\tPE_init_platform(TRUE, &BootCpuData);\n", 19), ("\tfiq_context_init(TRUE);\n", 20),
+                 ("\t__stack_chk_guard &= ~(0xFFULL << 8);\n", 21)]:
+        assert s.count(a) >= 1, 'arm_init anchor ' + a
+        s = s.replace(a, a + '\to5_stage(%d);\n' % n, 1)   # first occurrence = inside arm_init()
     a = "\tarm_vm_init(xmaxmem, args);\n"
     assert s.count(a) == 1
     s = s.replace(a, '\to5_stage(12);\n' + a + '\to5_stage(13);\n')
@@ -124,6 +130,21 @@ def patch_vm_init():
     assert s.count(a) == 1, 'arm_vm_init anchor'
     s = s.replace(a, a + "\t/* o5 no prelink */\n\tif (segPRELINKTEXTB == 0) { segPRELINKTEXTB = end_kern; segSizePRELINKTEXT = 0; }\n"
                   "\tif (segPRELINKINFOB == 0) { segPRELINKINFOB = end_kern; segSizePRELINKINFO = 0; }\n")
+    helper = '''
+static inline void o5_stage(unsigned n)
+{
+	volatile unsigned *m = (volatile unsigned *)0x8fff0000u + 4 + n;
+	*m = 0xA5000000u | n;
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(m) : "memory");
+}
+'''
+    i = s.index('\narm_vm_init(')
+    j = s.rfind('\n\n', 0, i)
+    s = s[:j] + '\n' + helper + s[j:]
+    for a, n in [("\tpmap_bootstrap((gVirtBase+MEM_SIZE_MAX+0x3FFFFF) & 0xFFC00000);\n", 22),
+                 ("\tarm_vm_prot_init(args);\n", 23), ("\tfirst_avail = avail_start;\n", 24)]:
+        assert s.count(a) == 1, 'arm_vm_init anchor ' + a
+        s = s.replace(a, a + '\to5_stage(%d);\n' % n)
     open(p, 'w').write(s)
     print('arm_vm_init.c: empty prelink segments placed at end_kern')
 
