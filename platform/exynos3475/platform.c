@@ -77,7 +77,8 @@ void PE_init_platform(boolean_t vm_initialized, void *args)
 	gPEClockFrequencyInfo.cpu_clock_rate_hz = 1400000000;
 }
 void PE_init_kprintf(boolean_t vm_initialized) { (void)vm_initialized; PE_kputc = o5_putc; disable_serial_output = 0; }
-void PE_init_printf(boolean_t vm_initialized) { (void)vm_initialized; PE_putc = o5_putc; }
+extern int disableConsoleOutput;
+void PE_init_printf(boolean_t vm_initialized) { (void)vm_initialized; PE_putc = o5_putc; disableConsoleOutput = 0; }
 void PE_init_iokit(void) { }
 void PE_register_timebase_callback(timebase_callback_func cb) { tb_cb = cb; }
 uint32_t PE_i_can_has_debugger(uint32_t *mode) { if (mode) *mode = 0; return 1; }

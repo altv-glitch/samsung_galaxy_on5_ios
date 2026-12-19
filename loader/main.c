@@ -236,6 +236,7 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
                 row(" IFSR", mb[37], 0); row(" IFAR", mb[38], 0); row(" sp", mb[39], 0);
             }
             row(" console chars", mb[30], 0);
+            if (mb[31]) row(" last klog msg ptr", mb[31], 0);
             puts_("holding 20 s, then the kernel console text ...\n");
             wait_seconds(20);
             if (mb[30]) {   /* kernel console = RAM ring written by platform/exynos3475/platform.c */

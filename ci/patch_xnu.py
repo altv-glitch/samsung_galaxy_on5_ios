@@ -148,9 +148,51 @@ static inline void o5_stage(unsigned n)
     open(p, 'w').write(s)
     print('arm_vm_init.c: empty prelink segments placed at end_kern')
 
+def patch_cpu():
+    """cpu_machine_idle_init(TRUE) copies the low reset vectors into the first DRAM page through an
+    ml_io_map() device mapping; on this SoC that write raises an asynchronous external abort (seen inside
+    memmove, DFSR 0xc06). The copy is only needed for sleep / secondary-CPU reset, so skip it for now."""
+    p = SRC + '/osfmk/arm/cpu.c'
+    s = open(p).read()
+    if 'o5 skip low vectors' in s:
+        print('cpu.c already patched'); return
+    a1 = s.index('\t\tLowExceptionVectorsAddr = (void *)ml_io_map(')
+    b1 = s.index('\t\tstart_cpu_paddr = ', a1)
+    s = s[:a1] + '#if 0 /* o5 skip low vectors */\n' + s[a1:b1] + '#endif\n' + s[b1:]
+    a2 = s.index('\t\tBootArgs_paddr = (unsigned int *)ml_static_vtop', b1)
+    b2 = s.index('\t\tresume_idle_cpu_paddr = ', a2)
+    s = s[:a2] + '#if 0 /* o5 skip reset-handler data */\n' + s[a2:b2] + '#endif\n' + s[b2:]
+    a = '\tif (cpu_data_ptr == &BootCpuData) {\n\t\tbcopy(((const void *)running_signature)'
+    assert s.count(a) == 1, 'cpu.c running_signature anchor'
+    s = s.replace(a, '\tif (cpu_data_ptr == &BootCpuData && LowExceptionVectorsAddr) {\n\t\tbcopy(((const void *)running_signature)')
+    open(p, 'w').write(s)
+    print('cpu.c: low-vector copy skipped')
+
+def patch_console_startup():
+    """printf/panic output -> serial ops -> serial_putc (our RAM ring); kernel_bootstrap_log -> mailbox slot 31."""
+    p = SRC + '/osfmk/console/serial_console.c'
+    s = open(p).read()
+    if 'o5 serial default' not in s:
+        a = 'uint32_t cons_ops_index = VC_CONS_OPS;'
+        assert s.count(a) == 1, 'cons_ops_index anchor'
+        s = s.replace(a, 'uint32_t cons_ops_index = 0; /* o5 serial default (0 = SERIAL_CONS_OPS) */')
+        open(p, 'w').write(s)
+        print('serial_console.c: default console = serial ops')
+    p = SRC + '/osfmk/kern/startup.c'
+    s = open(p).read()
+    if 'o5 klog' not in s:
+        a = '\tkernel_debug_string_early(message);\n}'
+        assert s.count(a) == 1, 'startup.c klog anchor'
+        s = s.replace(a, '\t{ /* o5 klog */ volatile unsigned *o5m = (volatile unsigned *)0x8fff0000u + 31; *o5m = (unsigned)message;\n'
+                      '\t  __asm__ volatile("mcr p15, 0, %0, c7, c10, 1\\n\\tdsb" :: "r"(o5m) : "memory"); }\n' + a)
+        open(p, 'w').write(s)
+        print('startup.c: kernel_bootstrap_log -> mailbox slot 31')
+
 if __name__ == '__main__':
     patch_locore()
     patch_exceptions()
     patch_start()
     patch_arm_init()
     patch_vm_init()
+    patch_cpu()
+    patch_console_startup()
