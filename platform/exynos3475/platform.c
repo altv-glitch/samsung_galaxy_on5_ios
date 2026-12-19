@@ -79,7 +79,9 @@ void PE_init_platform(boolean_t vm_initialized, void *args)
 void PE_init_kprintf(boolean_t vm_initialized) { (void)vm_initialized; PE_kputc = o5_putc; disable_serial_output = 0; }
 extern int disableConsoleOutput;
 void PE_init_printf(boolean_t vm_initialized) { (void)vm_initialized; PE_putc = o5_putc; disableConsoleOutput = 0; }
-void PE_init_iokit(void) { }
+extern void ml_init_max_cpus(unsigned int);
+/* IOKit's CPU driver normally calls this; without it ml_get_max_cpus() (used by commpage_populate) blocks forever. */
+void PE_init_iokit(void) { ml_init_max_cpus(1); }
 void PE_register_timebase_callback(timebase_callback_func cb) { tb_cb = cb; }
 uint32_t PE_i_can_has_debugger(uint32_t *mode) { if (mode) *mode = 0; return 1; }
 uint32_t PE_get_offset_into_panic_region(char *loc) { return (uint32_t)((vm_offset_t)loc - gPanicBase); }

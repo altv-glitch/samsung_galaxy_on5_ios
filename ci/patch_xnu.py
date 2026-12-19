@@ -240,6 +240,21 @@ def patch_panic_commpage():
         open(p, 'w').write(s)
         print('commpage.c: progress marks 10..16')
 
+def patch_thread_marks():
+    """More O5_MARKs (slot 42) in kernel_bootstrap_thread: past the commpage up to vm_pageout."""
+    p = SRC + '/osfmk/kern/startup.c'
+    s = open(p).read()
+    if 'O5_MARK(30)' in s:
+        print('thread marks already patched'); return
+    k = s.index('kernel_bootstrap_thread(void)')
+    for a, before, after in [('\tvm_set_restrictions();\n', None, 29), ('\tbsd_init();\n', 30, 31),
+                             ('\tOSKextRemoveKextBootstrap();\n', None, 32), ('\tvm_pageout();\n', 33, None)]:
+        j = s.index(a, k)
+        rep = ('\tO5_MARK(%d);\n' % before if before else '') + a + ('\tO5_MARK(%d);\n' % after if after else '')
+        s = s[:j] + rep + s[j + len(a):]
+    open(p, 'w').write(s)
+    print('startup.c: thread marks 29..33')
+
 if __name__ == '__main__':
     patch_locore()
     patch_exceptions()
@@ -249,3 +264,4 @@ if __name__ == '__main__':
     patch_cpu()
     patch_console_startup()
     patch_panic_commpage()
+    patch_thread_marks()
