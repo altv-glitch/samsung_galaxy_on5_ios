@@ -411,10 +411,26 @@ def stage_link():
     stubbed = 0
     if und and not os.environ.get('NO_AUTOSTUB'):
         # bring-up only: every still-undefined symbol becomes `bx lr` so we get a complete image to inspect
+        # classify: a symbol that is the target of a `bl` (ARM_RELOC_BR24) somewhere is a function -> `bx lr` stub;
+        # anything else is data (e.g. mbutl) and needs real writable storage, not code in read-only __TEXT.
+        from concurrent.futures import ThreadPoolExecutor
+        def _brs(o):
+            t = subprocess.run(['llvm-objdump', '--macho', '-r', o], capture_output=True, text=True).stdout
+            return set(re.findall(r'ARM_RELOC_BR24\s+(\S+)', t))
+        with ThreadPoolExecutor(8) as ex:
+            callt = set().union(*ex.map(_brs, objs))
+        funcs = [u for u in und if u in callt]
+        datas = [u for u in und if u not in callt]
+        open(B + '/datastubs.txt', 'w').write('\n'.join(datas) + '\n')
+        print('autostubs: %d functions, %d data symbols' % (len(funcs), len(datas)))
+        for u in datas:
+            print('DATASTUB', u)
         with open(B + '/autostubs.s', 'w') as o:
             o.write('.text\n.arm\n.align 2\n')
-            for u in und:
+            for u in funcs:
                 o.write('.globl %s\n%s:\n  bx lr\n' % (u, u))
+            for u in datas:
+                o.write('.globl %s\n.zerofill __DATA,__bss,%s,4096,4\n' % (u, u))
         sh(['clang', '-target', 'armv7-apple-ios10.0', '-c', B + '/autostubs.s', '-o', B + '/autostubs.o'])
         r = subprocess.run([ld, '-arch', 'armv7', '-static', '-kernel', '-no_uuid', '-e', '__start', '-pagezero_size', '0', '-image_base', '0x80001000', '-o', B + '/mach_kernel']
                            + objs + [B + '/autostubs.o'], capture_output=True, text=True)
