@@ -416,11 +416,18 @@ def stage_link():
         from concurrent.futures import ThreadPoolExecutor
         def _brs(o):
             t = subprocess.run(['llvm-objdump', '--macho', '-r', o], capture_output=True, text=True).stdout
-            return set(re.findall(r'ARM_RELOC_BR24\s+(\S+)', t))
+            # otool-style row: "<addr> <pcrel> <len> <extern> ARM_RELOC_BR24 <scattered> <symbol>" -> symbol is the last token
+            return set(l.split()[-1] for l in t.splitlines() if 'ARM_RELOC_BR24' in l and l.split()[-1].startswith('_'))
         with ThreadPoolExecutor(8) as ex:
             callt = set().union(*ex.map(_brs, objs))
+        print('BR24 sample:', sorted(callt)[:8], 'targets:', len(callt))
+        _smp = subprocess.run(['llvm-objdump', '--macho', '-r', objs[0]], capture_output=True, text=True).stdout
+        print('objdump -r sample:\n' + '\n'.join(_smp.splitlines()[:12]))
         funcs = [u for u in und if u in callt]
         datas = [u for u in und if u not in callt]
+        if not funcs:
+            print('WARNING: no BR24 targets found, treating every undefined symbol as a function')
+            funcs, datas = list(und), []
         open(B + '/datastubs.txt', 'w').write('\n'.join(datas) + '\n')
         print('autostubs: %d functions, %d data symbols' % (len(funcs), len(datas)))
         for u in datas:
