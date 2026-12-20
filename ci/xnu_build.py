@@ -417,7 +417,7 @@ def stage_link():
         def _brs(o):
             t = subprocess.run(['llvm-objdump', '--macho', '-r', o], capture_output=True, text=True).stdout
             # otool-style row: "<addr> <pcrel> <len> <extern> ARM_RELOC_BR24 <scattered> <symbol>" -> symbol is the last token
-            return set(l.split()[-1] for l in t.splitlines() if 'ARM_RELOC_BR24' in l and l.split()[-1].startswith('_'))
+            return set(l.split()[-1] for l in t.splitlines() if 'BR24' in l.split() and l.split()[-1].startswith('_'))
         with ThreadPoolExecutor(8) as ex:
             callt = set().union(*ex.map(_brs, objs))
         print('BR24 sample:', sorted(callt)[:8], 'targets:', len(callt))
