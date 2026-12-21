@@ -293,6 +293,14 @@ static void __attribute__((noreturn)) boot_xnu(const uint8_t *img) {
     { const char *cl = "-v cpus=1 debug=0x14e ncl=512"; volatile char *d = (volatile char *)ba + 56; while (*cl) *d++ = *cl++; }
     ba32[78] = 0; ba32[79] = K_MEM_SIZE;            /* bootFlags, memSizeActual */
     row("boot_args", BA_ADDR, 0); row("dt len", dtlen, 0);
+    /* Time-box the run: s3c2410 watchdog (0x101C0000), reset enabled, ~20-30 s. If XNU hangs/panics the SoC
+       resets, DRAM (mailbox) survives, and the loader prints the log again without any button press. */
+    {
+        volatile uint32_t *wdt = (volatile uint32_t *)0x101C0000u;
+        wdt[1] = 0xffffu; wdt[2] = 0xffffu;
+        wdt[0] = 0xff00u | (3u << 3) | (1u << 5) | 1u;
+        row("WTCON rb", wdt[0], "watchdog armed");
+    }
     puts_("jumping to XNU in 3 s ...\n");
     wait_seconds(3);
 
