@@ -268,6 +268,23 @@ def patch_iolib():
     open(p, 'w').write(s)
     print('IOLib.cpp patched')
 
+def patch_ossymbol():
+    """Static C++ ctors call OSSymbol::withCString before the OSSymbol metaclass initializer has created the
+    pool (NULL deref in withCString). Make the pool lazily created and initialize() idempotent."""
+    p = SRC + '/libkern/c++/OSSymbol.cpp'
+    s = open(p).read()
+    if 'o5 lazy pool' in s:
+        print('OSSymbol.cpp already patched'); return
+    a = 'void OSSymbol::initialize()\n{\n'
+    assert a in s
+    s = s.replace(a, a + '    if (pool) return; /* o5 lazy pool */\n', 1)
+    for sig in ('const OSSymbol *OSSymbol::withCString(const char *cString)\n{\n',
+                'const OSSymbol *OSSymbol::withCStringNoCopy(const char *cString)\n{\n'):
+        assert sig in s
+        s = s.replace(sig, sig + '    if (!pool) OSSymbol::initialize(); /* o5 lazy pool */\n', 1)
+    open(p, 'w').write(s)
+    print('OSSymbol.cpp patched')
+
 if __name__ == '__main__':
     patch_locore()
     patch_exceptions()
@@ -279,3 +296,4 @@ if __name__ == '__main__':
     patch_panic_commpage()
     patch_thread_marks()
     patch_iolib()
+    patch_ossymbol()
