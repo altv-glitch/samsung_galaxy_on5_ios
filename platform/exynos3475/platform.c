@@ -81,7 +81,16 @@ extern int disableConsoleOutput;
 void PE_init_printf(boolean_t vm_initialized) { (void)vm_initialized; PE_putc = o5_putc; disableConsoleOutput = 0; }
 extern void ml_init_max_cpus(unsigned int);
 /* IOKit's CPU driver normally calls this; without it ml_get_max_cpus() (used by commpage_populate) blocks forever. */
-void PE_init_iokit(void) { ml_init_max_cpus(1); }
+extern void IOLibInit(void);
+extern void OSlibkernInit(void);
+#define O5M(n) (*(volatile uint32_t *)(0x8fff0000u + 4u * 42u) = (n))
+/* Real StartIOKit() does IOLibInit() + OSlibkernInit() (OSSymbol pool, static C++ ctors); bsd_init needs them. */
+void PE_init_iokit(void) {
+    ml_init_max_cpus(1);
+    O5M(0x100); IOLibInit();
+    O5M(0x101); OSlibkernInit();
+    O5M(0x102);
+}
 void PE_register_timebase_callback(timebase_callback_func cb) { tb_cb = cb; }
 uint32_t PE_i_can_has_debugger(uint32_t *mode) { if (mode) *mode = 0; return 1; }
 uint32_t PE_get_offset_into_panic_region(char *loc) { return (uint32_t)((vm_offset_t)loc - gPanicBase); }
