@@ -255,6 +255,19 @@ def patch_thread_marks():
     open(p, 'w').write(s)
     print('startup.c: thread marks 29..33')
 
+def patch_iolib():
+    """IOLib.cpp does not compile (proc_name undeclared), so IOLibInit/IOLockGroup were stubbed and
+    OSlibkernInit hit lck_grp_reference(NULL). Declare proc_name."""
+    p = SRC + '/iokit/Kernel/IOLib.cpp'
+    s = open(p).read()
+    if 'o5 proc_name' in s:
+        print('IOLib.cpp already patched'); return
+    a = '#include <console/serial_protos.h>\n'
+    assert a in s
+    s = s.replace(a, a + 'extern "C" void proc_name(int pid, char * buf, int size); /* o5 proc_name */\n', 1)
+    open(p, 'w').write(s)
+    print('IOLib.cpp patched')
+
 if __name__ == '__main__':
     patch_locore()
     patch_exceptions()
@@ -265,3 +278,4 @@ if __name__ == '__main__':
     patch_console_startup()
     patch_panic_commpage()
     patch_thread_marks()
+    patch_iolib()
